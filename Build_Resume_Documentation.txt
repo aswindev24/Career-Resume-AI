@@ -1,0 +1,609 @@
+================================================================================
+                      BUILD RESUME - DETAILED DOCUMENTATION
+================================================================================
+
+FEATURE OVERVIEW:
+-----------------
+The "Build Resume" feature allows users to create professional resumes from 
+scratch using a step-by-step guided interface. Users can input their personal 
+information, education, work experience, skills, and projects, then select from 
+5 different professional templates to preview and download their resume as a PDF.
+
+================================================================================
+                          HOW THE FEATURE WORKS
+================================================================================
+
+WORKFLOW:
+---------
+1. User accesses "Build Resume" from the main dashboard sidebar
+2. Multi-step form guides user through data entry:
+   - Step 1: Personal Information & Summary
+   - Step 2: Education
+   - Step 3: Work Experience
+   - Step 4: Skills & Projects
+   - Step 5: Template Selection & Preview
+3. Data validation at each step ensures quality
+4. User selects from 5 professionally designed resume templates
+5. Real-time preview shows how the resume will look
+6. User can save the resume to their history or download as PDF
+
+================================================================================
+                          ALL FUNCTIONS IN THE FEATURE
+================================================================================
+
+FRONTEND FUNCTIONS (BuildResume.jsx):
+--------------------------------------
+
+1. STATE MANAGEMENT FUNCTIONS:
+   
+   a) formData (State)
+      - Purpose: Stores all resume information
+      - Structure:
+        {
+          personalInfo: { fullName, email, phone, linkedin, github },
+          summary: string,
+          skills: array of strings,
+          experiences: array of objects (jobTitle, company, dates, description),
+          education: array of objects (degree, institution, year),
+          projects: array of objects (title, description, techStack),
+          certifications: array of objects (name, year, issuer)
+        }
+   
+   b) step (State)
+      - Purpose: Tracks current step in the form (1-5)
+      - Default: 1 (Personal Information step)
+   
+   c) selectedTemplate (State)
+      - Purpose: Tracks which template user has selected
+      - Options: 1-5 (Clean Corporate, Modern Tech, Minimalist, Creative, Executive)
+   
+   d) errors (State)
+      - Purpose: Stores validation error messages
+      - Updates dynamically as user navigates steps
+
+   e) saving (State)
+      - Purpose: Loading state for save operation
+      - Used to disable buttons during API call
+
+2. VALIDATION FUNCTIONS:
+
+   a) validateStep(currentStep)
+      - Purpose: Validates data for a specific step before allowing navigation
+      - Steps with validation:
+         * Step 1: Validates fullName, email (regex), phone (regex)
+         * Step 2: Validates education (institution, degree, year required)
+         * Step 3: Validates experiences (jobTitle, company, startDate required,
+                   description minimum 50 characters)
+      - Returns: boolean (true if valid)
+      - Side Effect: Updates errors state with specific field errors
+
+3. FORM HANDLING FUNCTIONS:
+
+   a) handleChange(section, field, value, index, subField)
+      - Purpose: Universal form input handler for all form fields
+      - Handles:
+         * Single fields (personalInfo fields, summary)
+         * Array items (skills at specific index)
+         * Object arrays (experiences, education, projects, certifications)
+         * Nested arrays (techStack within projects)
+      - Updates: formData state immutably
+
+   b) addItem(section, initialItem)
+      - Purpose: Add new item to array sections
+      - Used for: Adding new education, experience, project, skill, certification
+      - Parameters:
+         * section: 'skills', 'experiences', 'education', 'projects', 'certifications'
+         * initialItem: Empty object structure for that section
+
+   c) removeItem(section, index)
+      - Purpose: Remove item from array at specific index
+      - Used for: Deleting entries from any array section
+      - Parameters:
+         * section: Name of the array field
+         * index: Position to remove
+
+4. NAVIGATION FUNCTIONS:
+
+   a) handleNext()
+      - Purpose: Move to next step after validation
+      - Workflow:
+         1. Calls validateStep(current step)
+         2. If valid, increments step (max 5)
+         3. If invalid, stays on current step with error messages
+
+   b) setStep() - Direct step navigation
+      - Purpose: Allow users to jump between steps via top navigation
+      - Used in: Step navigation buttons
+      - Note: Bypasses validation (users can navigate freely)
+
+5. ACTION FUNCTIONS:
+
+   a) handleSave()
+      - Purpose: Save resume to database/history
+      - Workflow:
+         1. Performs comprehensive validation on all critical fields
+         2. Checks personalInfo (name, email, phone)
+         3. Validates all education entries
+         4. Validates all experience entries
+         5. If errors found: Shows alert, sets errors state, returns
+         6. If valid: Calls createManualResume API
+         7. Shows success/error feedback
+      - Backend Connection: POST /api/resume/manual
+      - Authorization: Requires JWT token from localStorage
+      - Error Handling: Try-catch with user alerts
+
+   b) handleDownload()
+      - Purpose: Generate and download PDF of resume
+      - Technology: Uses html2pdf.js library
+      - Workflow:
+         1. Gets reference to resume preview DOM element (resumeRef)
+         2. Configures PDF options:
+            * Filename: UserName_Resume.pdf
+            * Format: Letter size, portrait
+            * Quality: High (0.98 JPEG quality)
+            * Scale: 2x for crisp text
+         3. Converts HTML to PDF and triggers download
+      - Note: No backend involved, pure client-side
+
+6. RENDERING FUNCTIONS:
+
+   a) renderPersonalInfo()
+      - Purpose: Displays Step 1 form fields
+      - Fields: Full Name*, Email*, Phone*, LinkedIn, GitHub, Summary
+      - Validation: Shows inline error messages for required fields
+
+   b) renderEducation()
+      - Purpose: Displays Step 2 form for education entries
+      - Features:
+         * Add/remove education entries
+         * Fields: Degree*, Institution*, Year*
+         * Visual: Cards with hover delete button
+
+   c) renderExperience()
+      - Purpose: Displays Step 3 form for work experience
+      - Features:
+         * Add/remove experience entries
+         * Fields: Job Title*, Company*, Start Date*, End Date, Description*
+         * Validation: Description minimum 50 characters
+         * Visual: Cards with hover delete button
+
+   d) renderSkillsAndProjects()
+      - Purpose: Displays Step 4 for skills and projects
+      - Skills Section:
+         * Add/remove individual skills
+         * Simple text inputs in flexible layout
+      - Projects Section:
+         * Add/remove project entries
+         * Fields: Title, Tech Stack (comma-separated), Description
+         * Tech stack parsing on blur event
+
+   e) renderPreview()
+      - Purpose: Displays Step 5 - live resume preview
+      - Features:
+         * Scrollable preview container with zoom effect
+         * Template switcher logic
+         * Real-time updates as formData changes
+      - References: resumeRef (used for PDF generation)
+
+7. TEMPLATE RENDERING FUNCTIONS:
+   
+   Five different resume templates are rendered based on selectedTemplate:
+
+   Template 1 - Clean Corporate (Default):
+      - Layout: Single column, centered
+      - Style: Traditional, professional
+      - Colors: Grayscale with blue accents
+      - Font: Sans-serif
+      - Best for: Corporate jobs, traditional industries
+
+   Template 2 - Modern Tech:
+      - Layout: Header with dark background
+      - Style: Contemporary, high contrast
+      - Colors: Slate gray with white text in header
+      - Font: Sans-serif
+      - Best for: Tech companies, startups
+
+   Template 3 - Minimalist Serif:
+      - Layout: Centered, text-focused
+      - Style: Elegant, understated
+      - Colors: Black and white
+      - Font: Serif typography
+      - Best for: Creative roles, design positions
+
+   Template 4 - Creative Split:
+      - Layout: Two-column (30% sidebar / 70% main)
+      - Style: Bold, modern
+      - Colors: Dark sidebar, white main area
+      - Font: Sans-serif
+      - Best for: Creative industries, portfolio style
+
+   Template 5 - Executive Bold:
+      - Layout: Three-column grid in lower section
+      - Style: Premium, professional
+      - Colors: Indigo accents, structured borders
+      - Font: Serif for elegance
+      - Best for: Senior positions, executive roles
+
+================================================================================
+                        HOW FUNCTIONS ARE TRIGGERED
+================================================================================
+
+USER INTERACTIONS → FUNCTION TRIGGERS:
+
+1. FORM INPUT CHANGES:
+   Trigger: onChange event on \<input\>, \<textarea\>, \<select\>
+   Function: handleChange(section, field, value, index, subField)
+   Example: User types in "Full Name" field
+            → onChange={(e) => handleChange('personalInfo', 'fullName', e.target.value)}
+
+2. NAVIGATION BUTTONS:
+   
+   a) Next Button:
+      Trigger: onClick event
+      Function: handleNext()
+      Behavior: Validates current step, then increments step
+   
+   b) Previous Button:
+      Trigger: onClick event
+      Function: setStep(prev => Math.max(1, prev - 1))
+      Behavior: Decrements step without validation
+   
+   c) Step Tab Navigation:
+      Trigger: onClick on step labels
+      Function: setStep(stepNumber)
+      Behavior: Direct navigation to any step
+
+3. ADD/REMOVE ITEMS:
+   
+   a) Add Button (Education/Experience/Skills/Projects):
+      Trigger: onClick
+      Function: addItem(section, initialItemStructure)
+      Example: 
+         onClick={() => addItem('experiences', { 
+           jobTitle: '', company: '', startDate: '', endDate: '', description: '' 
+         })}
+   
+   b) Delete Button (Trash icon):
+      Trigger: onClick
+      Function: removeItem(section, index)
+      Example: onClick={() => removeItem('experiences', 2)}  // Removes 3rd experience
+
+4. TEMPLATE SELECTION:
+   Trigger: onClick on template card
+   Function: setSelectedTemplate(templateId)
+   Effect: Updates selectedTemplate state → triggers re-render of preview
+
+5. SAVE TO HISTORY:
+   Trigger: onClick "Save to History" button (only visible in Step 5)
+   Function: handleSave()
+   Conditions: Only enabled when not currently saving (disabled={saving})
+
+6. DOWNLOAD PDF:
+   Trigger: onClick "Download PDF" button (only visible in Step 5)
+   Function: handleDownload()
+   Effect: Generates PDF from resumeRef.current DOM element
+
+7. BLUR EVENT (Special case):
+   Trigger: onBlur event on Tech Stack input field
+   Function: handleChange('projects', 'techStack', value, index, 'techStack')
+   Purpose: Parse comma-separated tech stack when user leaves field
+
+================================================================================
+                    UI-BACKEND CONNECTION DETAILS
+================================================================================
+
+FRONTEND COMPONENTS:
+--------------------
+File: frontend/src/pages/dashboard/BuildResume.jsx
+Location: Rendered in UserDashboard when activeSection === 'build'
+
+BACKEND ENDPOINTS:
+------------------
+Only ONE backend endpoint is used by this feature:
+
+Endpoint: POST /api/resume/manual
+Controller: createManualResume (resumeController.js)
+Route File: backend/src/routes/resumeRoutes.js
+
+CONNECTION FLOW:
+----------------
+
+1. USER CLICKS "SAVE TO HISTORY" BUTTON:
+   
+   Frontend (BuildResume.jsx - handleSave function):
+   ↓
+   Step 1: Comprehensive validation of all form data
+   Step 2: Extract JWT token from localStorage
+           const token = localStorage.getItem('token');
+   Step 3: Call API function from resumeApi.js
+           await createManualResume({ ...formData, jobDescription: "Manual Entry" })
+   
+   API Layer (frontend/src/api/resumeApi.js):
+   ↓
+   Function: createManualResume(data)
+   Method: POST request to axiosClient
+   Endpoint: '/resume/manual'
+   Headers: Authorization header automatically added by axiosClient interceptor
+   Payload: 
+   {
+     personalInfo: { fullName, email, phone, linkedin, github },
+     summary: string,
+     skills: array,
+     experiences: array,
+     education: array,
+     projects: array,
+     certifications: array,
+     jobDescription: "Manual Entry"
+   }
+
+   Backend Route (backend/src/routes/resumeRoutes.js):
+   ↓
+   Route: POST /api/resume/manual
+   Middleware: Passes through protect middleware (validates JWT)
+   Handler: resumeController.createManualResume
+
+   Backend Controller (backend/src/controllers/resumeController.js):
+   ↓
+   Function: createManualResume(req, res)
+   
+   Processing Steps:
+   1. Extract data from req.body
+   2. Get authenticated user ID from req.user._id (set by protect middleware)
+   3. Create new Resume document in MongoDB:
+      {
+        user: req.user._id,
+        fileName: "UserName_Resume.pdf",
+        filePath: "manual_build",  // Placeholder
+        extractedText: "Manual Entry",
+        jobDescription: jobDescription || "",
+        personalInfo: personalInfo,
+        summary: summary,
+        skills: skills,
+        experiences: experiences,
+        education: education,
+        projects: projects,
+        certifications: certifications,
+        atsScore: 0,
+        atsFeedback: "Created manually"
+      }
+   4. Save to database using Resume.create()
+   5. Return created resume document as JSON response
+
+   Response Flow:
+   ↓
+   Backend → Frontend API Layer → handleSave function
+   
+   Frontend (BuildResume.jsx):
+   Success: 
+   - Shows alert("Resume saved to History!")
+   - Sets saving state to false
+   
+   Error:
+   - Logs error to console
+   - Shows alert("Failed to save resume")
+   - Sets saving state to false
+
+2. AUTHENTICATION & AUTHORIZATION:
+
+   Authentication Setup (axiosClient):
+   - File: frontend/src/api/axiosClient.js
+   - JWT Token stored in localStorage
+   - Interceptor automatically adds Authorization header:
+     "Authorization": "Bearer \<token\>"
+   
+   Backend Verification:
+   - Middleware: protect (in authMiddleware.js)
+   - Verifies JWT token
+   - Attaches user object to req.user
+   - If invalid/missing: Returns 401 Unauthorized
+
+3. ERROR HANDLING:
+
+   Frontend Error Scenarios:
+   - Network failure → Catch block in handleSave → User alert
+   - Validation errors → Prevented by validateStep before API call
+   - No authentication → catch block → alert "Not authenticated"
+
+   Backend Error Scenarios:
+   - Invalid token → protect middleware returns 401
+   - Database error → catch block returns 500
+   - Missing required fields → Mongoose validation error → 500 response
+
+4. DATA FLOW DIAGRAM:
+
+   User Form Input
+        ↓
+   formData State (React)
+        ↓
+   Validation (Frontend)
+        ↓
+   handleSave() Triggered
+        ↓
+   createManualResume API Call
+        ↓
+   HTTP POST with JWT Token
+        ↓
+   Express Route Handler
+        ↓
+   JWT Verification Middleware
+        ↓
+   resumeController.createManualResume
+        ↓
+   MongoDB Resume.create()
+        ↓
+   Response JSON
+        ↓
+   Frontend Success Alert
+        ↓
+   User can view resume in "History" section
+
+================================================================================
+                          KEY TECHNOLOGIES USED
+================================================================================
+
+FRONTEND:
+---------
+1. React (Hooks):
+   - useState: State management
+   - useRef: DOM reference for PDF generation
+   
+2. Lucide-react:
+   - Icons: Plus, Trash2, Download, Save, ChevronRight, ChevronLeft, Check
+
+3. html2pdf.js:
+   - Client-side PDF generation from HTML
+   - Configuration: jsPDF library wrapper
+
+4. Axios:
+   - HTTP client for API communication
+   - Centralized in axiosClient with interceptors
+
+BACKEND:
+--------
+1. Express.js:
+   - RESTful API routing
+   - Middleware chain
+
+2. MongoDB/Mongoose:
+   - Resume model/schema
+   - Document storage
+
+3. JWT (jsonwebtoken):
+   - Authentication
+   - Token verification
+
+================================================================================
+                          FILE STRUCTURE
+================================================================================
+
+FRONTEND FILES:
+- frontend/src/pages/dashboard/BuildResume.jsx (Main component - 517 lines)
+- frontend/src/api/resumeApi.js (API functions)
+- frontend/src/api/axiosClient.js (HTTP client setup)
+
+BACKEND FILES:
+- backend/src/routes/resumeRoutes.js (Route definitions)
+- backend/src/controllers/resumeController.js (Business logic)
+- backend/src/models/Resume.js (Database schema)
+- backend/src/middleware/authMiddleware.js (JWT protection)
+
+================================================================================
+                          DATA VALIDATION RULES
+================================================================================
+
+PERSONAL INFO (Step 1):
+- Full Name: Required, non-empty string
+- Email: Required, must match email regex pattern
+- Phone: Required, must match phone regex (minimum 10 digits with optional +)
+- LinkedIn: Optional
+- GitHub: Optional
+- Summary: Optional
+
+EDUCATION (Step 2):
+- Institution: Required for each entry
+- Degree: Required for each entry
+- Year: Required for each entry
+
+EXPERIENCE (Step 3):
+- Job Title: Required for each entry
+- Company: Required for each entry
+- Start Date: Required for each entry
+- End Date: Optional
+- Description: Optional, but if provided must be at least 50 characters
+
+SKILLS (Step 4):
+- No validation (can be empty strings, removed before final save)
+
+PROJECTS (Step 4):
+- All fields optional
+- Tech Stack: Parsed as comma-separated values
+
+CERTIFICATIONS:
+- All fields optional (not in current validation flow)
+
+================================================================================
+                              SPECIAL FEATURES
+================================================================================
+
+1. REAL-TIME PREVIEW:
+   - Preview updates instantly as user types
+   - Live template switching without data loss
+   - Scrollable preview with zoom effect (scale-95)
+
+2. FORM PERSISTENCE:
+   - All data stays in formData state
+   - Users can navigate between steps without losing data
+   - Template changes don't affect entered data
+
+3. RESPONSIVE DESIGN:
+   - Grid layouts adapt to screen size (md:grid-cols-2, lg:col-span-2)
+   - Mobile-friendly step navigation
+   - Touch-friendly delete buttons with hover effects
+
+4. UX ENHANCEMENTS:
+   - Inline validation errors
+   - Disabled states for buttons during loading
+   - Smooth animations (animate-fade-in)
+   - Visual feedback for active step
+   - Group hover effects for delete buttons (opacity transitions)
+
+5. ACCESSIBILITY:
+   - Step progress indicator
+   - Clear button labels
+   - Form field placeholders
+   - Error messages associated with inputs
+
+================================================================================
+                              USAGE SCENARIOS
+================================================================================
+
+SCENARIO 1: First-time user creating resume
+1. User clicks "Build Resume" from dashboard
+2. Enters personal information in Step 1
+3. Clicks "Next" (validation occurs)
+4. Adds education entries in Step 2
+5. Clicks "Next"
+6. Adds work experiences in Step 3
+7. Clicks "Next"
+8. Adds skills and projects in Step 4
+9. Clicks "Next"
+10. Selects preferred template in Step 5
+11. Previews resume
+12. Clicks "Download PDF" to save locally
+13. Clicks "Save to History" to store in database
+
+SCENARIO 2: User correcting mistakes
+1. User is on Step 5 (Preview)
+2. Notices error in personal info
+3. Clicks "Personal" tab to jump to Step 1
+4. Corrects the information
+5. Clicks "Preview" tab to return to Step 5
+6. Verifies changes in preview
+7. Downloads/saves updated resume
+
+SCENARIO 3: User trying different templates
+1. User reaches Step 5
+2. Clicks different template options
+3. Preview updates immediately
+4. Compares templates visually
+5. Selects favorite
+6. Downloads/saves
+
+================================================================================
+                          FUTURE ENHANCEMENT IDEAS
+================================================================================
+
+1. Auto-save draft to localStorage
+2. Import data from existing resume
+3. Collaborative editing
+4. More template options
+5. Custom color schemes
+6. Export to Word format
+7. Email resume directly
+8. Template preview thumbnails
+9. AI-powered content suggestions
+10. Resume scoring/feedback before saving
+
+================================================================================
+                              END OF DOCUMENTATION
+================================================================================

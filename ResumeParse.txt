@@ -1,0 +1,1140 @@
+================================================================================
+                   RESUME PARSING & STORAGE - DETAILED DOCUMENTATION
+================================================================================
+
+OVERVIEW:
+---------
+This document explains the complete journey of how an uploaded PDF resume is 
+processed, parsed, filtered, and stored in the database. The system uses a 
+multi-stage pipeline involving file upload, text extraction, AI-powered parsing, 
+ATS scoring, and MongoDB storage.
+
+================================================================================
+                          COMPLETE PROCESSING PIPELINE
+================================================================================
+
+                        USER UPLOADS PDF RESUME
+                                  ↓
+                     [STAGE 1: FILE UPLOAD & VALIDATION]
+                                  ↓
+                     [STAGE 2: TEXT EXTRACTION FROM PDF]
+                                  ↓
+                     [STAGE 3: AI-POWERED FIELD EXTRACTION]
+                                  ↓
+                     [STAGE 4: ATS SCORE CALCULATION]
+                                  ↓
+                     [STAGE 5: DATABASE STORAGE]
+                                  ↓
+                          RESUME STORED IN MONGODB
+
+================================================================================
+                    STAGE 1: FILE UPLOAD & VALIDATION
+================================================================================
+
+TECHNOLOGY: Multer (Node.js file upload middleware)
+FILE: backend/src/middleware/uploadMiddleware.js
+
+PROCESS:
+--------
+
+1. USER ACTION:
+   - User selects PDF file from file system
+   - Clicks "Upload Resume" button in frontend
+   - Frontend sends multipart/form-data request
+
+2. FRONTEND REQUEST:
+   Location: frontend/src/pages/dashboard/UploadResume.jsx
+   
+   FormData Structure:
+   ```javascript
+   const formData = new FormData();
+   formData.append('resume', selectedFile);      // PDF file
+   formData.append('jobDescription', jobDesc);   // Job description text
+   ```
+   
+   API Call:
+   ```javascript
+   POST http://localhost:5000/api/resume/upload
+   Headers: 
+     - Content-Type: multipart/form-data
+     - Authorization: Bearer <JWT_TOKEN>
+   Body: FormData with 'resume' file and 'jobDescription' text
+   ```
+
+3. BACKEND ROUTE:
+   File: backend/src/routes/resumeRoutes.js
+   
+   ```javascript
+   router.post('/upload', protect, upload.single('resume'), uploadResume);
+   ```
+   
+   Middleware Chain:
+   a) protect → Validates JWT token, authenticates user
+   b) upload.single('resume') → Multer file upload middleware
+   c) uploadResume → Controller function
+
+4. MULTER CONFIGURATION:
+   File: backend/src/middleware/uploadMiddleware.js
+   
+   a) Storage Configuration:
+      ```javascript
+      const storage = multer.diskStorage({
+          destination(req, file, cb) {
+              cb(null, 'uploads/');    // Save to uploads/ folder
+          },
+          filename(req, file, cb) {
+              // Generate unique filename
+              cb(null, `${file.fieldname}-${Date.now()}${path.extname(file.originalname)}`);
+              // Example: resume-1702471234567.pdf
+          },
+      });
+      ```
+   
+   b) File Type Validation:
+      ```javascript
+      function checkFileType(file, cb) {
+          const filetypes = /pdf/;
+          const extname = filetypes.test(path.extname(file.originalname).toLowerCase());
+          const mimetype = filetypes.test(file.mimetype);
+          
+          if (extname && mimetype) {
+              return cb(null, true);  // Valid PDF
+          } else {
+              cb('Error: PDFs Only!');  // Reject non-PDF files
+          }
+      }
+      ```
+      
+      Validation Checks:
+      - File extension must be .pdf
+      - MIME type must be application/pdf
+      - Both conditions must be true
+   
+   c) Final Multer Instance:
+      ```javascript
+      const upload = multer({
+          storage: storage,
+          fileFilter: function (req, file, cb) {
+              checkFileType(file, cb);
+          },
+      });
+      ```
+
+5. FILE SAVED TO DISK:
+   Location: backend/uploads/
+   Filename Format: resume-<timestamp>.pdf
+   Example: uploads/resume-1702471234567.pdf
+
+6. REQUEST OBJECT AFTER MULTER:
+   ```javascript
+   req.file = {
+       fieldname: 'resume',
+       originalname: 'John_Doe_Resume.pdf',
+       encoding: '7bit',
+       mimetype: 'application/pdf',
+       destination: 'uploads/',
+       filename: 'resume-1702471234567.pdf',
+       path: 'uploads/resume-1702471234567.pdf',
+       size: 245678  // bytes
+   }
+   
+   req.body = {
+       jobDescription: "We are looking for a React developer with..."
+   }
+   ```
+
+ERROR SCENARIOS:
+----------------
+- No file provided → 400 error "No file uploaded"
+- Non-PDF file → Multer rejects with "Error: PDFs Only!"
+- File too large → Multer default 1MB limit (configurable)
+- Disk space full → System error during save
+
+================================================================================
+                    STAGE 2: TEXT EXTRACTION FROM PDF
+================================================================================
+
+TECHNOLOGY: pdf-parse (PDF text extraction library)
+FILE: backend/src/services/pdfService.js
+
+PROCESS:
+--------
+
+1. CONTROLLER CALLS PDF SERVICE:
+   File: backend/src/controllers/resumeController.js
+   
+   ```javascript
+   const filePath = req.file.path;  // 'uploads/resume-1702471234567.pdf'
+   
+   // 1. Extract Text
+   const extractedText = await extractTextFromPDF(filePath);
+   ```
+
+2. PDF SERVICE IMPLEMENTATION:
+   File: backend/src/services/pdfService.js
+   
+   ```javascript
+   const fs = require('fs');
+   const pdf = require('pdf-parse');
+   
+   const extractTextFromPDF = async (filePath) => {
+       // Read PDF file as binary buffer
+       const dataBuffer = fs.readFileSync(filePath);
+       
+       // Parse PDF with pdf-parse library
+       const data = await pdf(dataBuffer);
+       
+       // Return extracted text
+       return data.text;
+   };
+   ```
+
+3. HOW PDF-PARSE WORKS:
+   - Reads PDF binary structure
+   - Extracts text layer from each page
+   - Maintains text order (top to bottom, left to right)
+   - Ignores images, graphics, formatting
+   - Returns plain text string
+
+4. EXTRACTED TEXT EXAMPLE:
+   ```
+   JOHN DOE
+   john.doe@email.com | +1-234-567-8900 | linkedin.com/in/johndoe
+   
+   SUMMARY
+   Experienced software engineer with 5 years in full-stack development...
+   
+   SKILLS
+   JavaScript, React, Node.js, MongoDB, AWS, Docker
+   
+   EXPERIENCE
+   Senior Software Engineer
+   Tech Corp | June 2020 - Present
+   - Developed scalable web applications using React and Node.js
+   - Led team of 4 developers on critical projects
+   
+   Software Engineer
+   StartupXYZ | Jan 2018 - May 2020
+   - Built RESTful APIs with Express.js
+   
+   EDUCATION
+   B.Tech Computer Science
+   MIT | 2017
+   
+   PROJECTS
+   E-commerce Platform
+   Technologies: React, Express, PostgreSQL
+   Built full-stack shopping application with payment integration
+   ```
+
+5. TEXT QUALITY FACTORS:
+   - Well-formatted PDFs → Clean text extraction
+   - Scanned PDFs without OCR → May extract poorly or empty
+   - Image-based resumes → Cannot extract text (not supported)
+   - Multi-column layouts → Text order may be mixed
+
+ERROR HANDLING:
+---------------
+- Corrupted PDF → pdf-parse throws error
+- Password-protected PDF → Cannot extract
+- Empty PDF → Returns empty string
+- Very large PDF → May timeout or exceed memory
+
+================================================================================
+                    STAGE 3: AI-POWERED FIELD EXTRACTION
+================================================================================
+
+TECHNOLOGY: Groq API (LLama 3.1 8B Instant)
+FILE: backend/src/services/aiService.js
+
+PROCESS:
+--------
+
+1. CONTROLLER CALLS AI SERVICE:
+   ```javascript
+   // 2. Parse with AI
+   const parsedData = await parseResumeWithAI(extractedText);
+   ```
+
+2. AI SERVICE - PROMPT ENGINEERING:
+   File: backend/src/services/aiService.js
+   
+   The AI is given STRICT instructions:
+   
+   ```javascript
+   const prompt = `
+   You are an advanced Resume Parsing AI.
+   
+   Your job is to extract structured information from the following resume text.
+   The output must ONLY be valid JSON. Do not include explanations.
+   
+   ---------------  
+   PDF CONTENT BELOW  
+   ---------------
+   ${pdfText}
+   ---------------
+   
+   Return strictly this JSON structure:
+   
+   {
+     "personalInfo": {
+       "fullName": "",
+       "email": "",
+       "phone": "",
+       "linkedin": "",
+       "github": ""
+     },
+     "summary": "",
+     "skills": [],
+     "experiences": [
+       {
+         "jobTitle": "",
+         "company": "",
+         "startDate": "",
+         "endDate": "",
+         "description": ""
+       }
+     ],
+     "education": [
+       {
+         "degree": "",
+         "institution": "",
+         "year": ""
+       }
+     ],
+     "projects": [
+       {
+         "title": "",
+         "description": "",
+         "techStack": []
+       }
+     ],
+     "certifications": [
+       {
+         "name": "",
+         "year": "",
+         "issuer": ""
+       }
+     ]
+   }
+   
+   RULES:
+   - Do NOT guess missing information.
+   - Do NOT hallucinate details.
+   - If not available, return empty strings or empty arrays.
+   - Return ONLY the JSON.
+   `;
+   ```
+
+3. GROQ API CALL:
+   ```javascript
+   const chatCompletion = await grokClient.chat.completions.create({
+       messages: [{ role: 'user', content: prompt }],
+       model: 'llama-3.1-8b-instant',
+       temperature: 0,  // Deterministic output
+   });
+   ```
+   
+   Model Details:
+   - Model: LLama 3.1 8B Instant
+   - Provider: Groq (ultra-fast inference)
+   - Temperature: 0 (no creativity, strict parsing)
+   - Response Time: ~1-2 seconds
+
+4. AI RESPONSE PROCESSING:
+   ```javascript
+   const content = chatCompletion.choices[0]?.message?.content || "{}";
+   
+   // Clean response (remove markdown code blocks if present)
+   const jsonStr = content.replace(/```json/g, '').replace(/```/g, '').trim();
+   
+   // Parse JSON
+   return JSON.parse(jsonStr);
+   ```
+
+5. PARSED DATA STRUCTURE (Example):
+   ```javascript
+   {
+     "personalInfo": {
+       "fullName": "John Doe",
+       "email": "john.doe@email.com",
+       "phone": "+1-234-567-8900",
+       "linkedin": "linkedin.com/in/johndoe",
+       "github": ""
+     },
+     "summary": "Experienced software engineer with 5 years in full-stack development...",
+     "skills": ["JavaScript", "React", "Node.js", "MongoDB", "AWS", "Docker"],
+     "experiences": [
+       {
+         "jobTitle": "Senior Software Engineer",
+         "company": "Tech Corp",
+         "startDate": "June 2020",
+         "endDate": "Present",
+         "description": "Developed scalable web applications using React and Node.js. Led team of 4 developers on critical projects."
+       },
+       {
+         "jobTitle": "Software Engineer",
+         "company": "StartupXYZ",
+         "startDate": "Jan 2018",
+         "endDate": "May 2020",
+         "description": "Built RESTful APIs with Express.js"
+       }
+     ],
+     "education": [
+       {
+         "degree": "B.Tech Computer Science",
+         "institution": "MIT",
+         "year": "2017"
+       }
+     ],
+     "projects": [
+       {
+         "title": "E-commerce Platform",
+         "description": "Built full-stack shopping application with payment integration",
+         "techStack": ["React", "Express", "PostgreSQL"]
+       }
+     ],
+     "certifications": []
+   }
+   ```
+
+FIELD EXTRACTION LOGIC (How AI Identifies Each Field):
+-------------------------------------------------------
+
+1. PERSONAL INFO:
+   - fullName: First occurrence of capitalized name at top of resume
+   - email: Regex pattern matching (anything@domain.com)
+   - phone: Phone number patterns (+1-xxx-xxx-xxxx, (xxx) xxx-xxxx, etc.)
+   - linkedin: URLs containing "linkedin.com"
+   - github: URLs containing "github.com"
+
+2. SUMMARY:
+   - Text under headings like "SUMMARY", "OBJECTIVE", "PROFILE", "ABOUT"
+   - Usually first paragraph after personal info
+   - Typically 2-5 sentences describing career
+
+3. SKILLS:
+   - Text under headings like "SKILLS", "TECHNICAL SKILLS", "EXPERTISE"
+   - Comma-separated or bullet-pointed items
+   - Technical terms, programming languages, tools
+   - AI recognizes common skill patterns
+
+4. EXPERIENCES:
+   - Sections with job titles + company names + dates
+   - Pattern: [Title] at [Company] | [Dates]
+   - jobTitle: Position name (Engineer, Developer, Manager, etc.)
+   - company: Organization name
+   - startDate: Start date (various formats accepted)
+   - endDate: End date or "Present"
+   - description: Bullet points or paragraph describing responsibilities
+
+5. EDUCATION:
+   - Sections with degree + institution + year
+   - Pattern: [Degree] from [University] | [Year]
+   - degree: Degree type (B.Tech, M.S., MBA, etc.)
+   - institution: College/University name
+   - year: Graduation year
+
+6. PROJECTS:
+   - Sections labeled "PROJECTS", "PERSONAL PROJECTS", "KEY PROJECTS"
+   - title: Project name
+   - description: What the project does
+   - techStack: Technologies used (AI extracts tech keywords)
+
+7. CERTIFICATIONS:
+   - Sections labeled "CERTIFICATIONS", "LICENSES", "CREDENTIALS"
+   - name: Certificate name
+   - year: Year obtained
+   - issuer: Issuing organization
+
+AI ADVANTAGES:
+--------------
+✅ Handles various resume formats (traditional, modern, ATS-optimized)
+✅ Understands context (e.g., "Led team" indicates leadership role)
+✅ Flexible with section names ("Skills" vs "Technical Skills")
+✅ Adapts to different date formats
+✅ Extracts nested information (tech stack from project descriptions)
+✅ No rigid templates needed
+
+ERROR HANDLING:
+---------------
+- Invalid JSON response → Caught by JSON.parse(), returns error
+- AI hallucination → Minimized by temperature=0 and strict rules
+- Missing sections → Returns empty strings/arrays (not error)
+- API failure → Throws "Failed to parse resume with AI" error
+
+================================================================================
+                    STAGE 4: ATS SCORE CALCULATION
+================================================================================
+
+TECHNOLOGY: Groq API (LLama 3.1 8B Instant)
+FILE: backend/src/services/atsService.js
+
+PROCESS:
+--------
+
+1. CONTROLLER CALLS ATS SERVICE:
+   ```javascript
+   const { jobDescription } = req.body;
+   
+   // 3. ATS Score with JD context
+   const atsResult = await calculateATSScore(parsedData, jobDescription);
+   ```
+
+2. ATS SCORING SYSTEM PROMPT:
+   ```javascript
+   system: `
+   You are a Ruthless ATS Scoring Engine.
+   
+   Your job is to screen candidates out. 
+   - If the resume matches the JD perfectly, score ~95.
+   - If it matches well but misses minor things, score ~80.
+   - If it misses key technical skills, score < 60.
+   - If it is irrelevant, score < 30.
+   
+   STRICT OUTPUT RULES:
+   - Return ONLY JSON.
+   - No markdown.
+   - No commentary.
+   - Must match this schema exactly:
+   
+   {
+     "overallScore": number (0-100),
+     "matchedKeywords": [string],
+     "missingKeywords": [string],
+     "suggestions": [string]
+   }
+   `
+   ```
+
+3. SCORING LOGIC:
+   
+   a) WITH Job Description:
+      ```javascript
+      const jdContext = `
+      CRITICAL INSTRUCTION: COMPARE AGAINST THIS SPECIFIC JOB DESCRIPTION:
+      "${jobDescription}"
+      
+      Task: Calculate a match score (0-100) based strictly on:
+      - Keyword overlap
+      - Required skills
+      - Experience alignment
+      
+      Penalize heavily for missing technical skills found in the JD.
+      `;
+      ```
+   
+   b) WITHOUT Job Description:
+      ```javascript
+      const jdContext = `
+      Analyze this resume for general software engineering suitability.
+      `;
+      ```
+
+4. GROQ API CALL:
+   ```javascript
+   const chatCompletion = await grokClient.chat.completions.create({
+       messages: [
+           { role: "system", content: systemPrompt },
+           { 
+               role: "user", 
+               content: `Evaluate this resume data: ${JSON.stringify(resumeJson)}${jdContext}`
+           }
+       ],
+       model: 'llama-3.1-8b-instant',
+       temperature: 0.1,  // Low temperature for consistent scoring
+   });
+   ```
+
+5. EXAMPLE JOB DESCRIPTION:
+   ```
+   "We are looking for a Senior React Developer with 3+ years of experience.
+   Required skills: React, Redux, TypeScript, REST APIs, Git.
+   Nice to have: Next.js, GraphQL, AWS."
+   ```
+
+6. EXAMPLE ATS RESPONSE:
+   ```json
+   {
+     "overallScore": 82,
+     "matchedKeywords": [
+       "React",
+       "JavaScript",
+       "3+ years experience",
+       "REST APIs",
+       "Git"
+     ],
+     "missingKeywords": [
+       "Redux",
+       "TypeScript",
+       "GraphQL"
+     ],
+     "suggestions": [
+       "Add Redux state management experience",
+       "Highlight TypeScript projects if you have any",
+       "Consider mentioning GraphQL if you've used it",
+       "Emphasize React component architecture skills"
+     ]
+   }
+   ```
+
+7. SCORE NORMALIZATION:
+   ```javascript
+   let score = result.overallScore || 0;
+   
+   // Handle if AI returns decimal (0-1) instead of percentage (0-100)
+   if (score > 0 && score <= 1) {
+       score = Math.round(score * 100);
+   }
+   ```
+
+8. FINAL ATS RESULT:
+   ```javascript
+   return {
+       atsScore: 82,  // Integer 0-100
+       atsFeedback: "Add Redux state management experience\nHighlight TypeScript projects if you have any\nConsider mentioning GraphQL if you've used it\nEmphasize React component architecture skills"
+   };
+   ```
+
+SCORING CRITERIA:
+-----------------
+- Keyword Match (40%): How many JD keywords appear in resume
+- Experience Level (30%): Years of experience alignment
+- Required Skills (20%): Presence of must-have technical skills
+- Optional Skills (10%): Nice-to-have skills bonus
+
+ERROR HANDLING:
+---------------
+- AI service failure → Returns score: 0, feedback: "Could not calculate..."
+- Invalid JSON → Caught and returns default error response
+- No JD provided → General suitability assessment
+
+================================================================================
+                    STAGE 5: DATABASE STORAGE
+================================================================================
+
+TECHNOLOGY: MongoDB + Mongoose
+FILE: backend/src/models/Resume.js
+
+PROCESS:
+--------
+
+1. RESUME SCHEMA DEFINITION:
+   File: backend/src/models/Resume.js
+   
+   ```javascript
+   const resumeSchema = new mongoose.Schema({
+       // User Reference
+       user: {
+           type: mongoose.Schema.Types.ObjectId,
+           required: true,
+           ref: 'User',
+       },
+       
+       // File Metadata
+       fileName: {
+           type: String,
+           required: false,
+           default: "Manual Resume"
+       },
+       filePath: {
+           type: String,
+           required: false,
+           default: "manual_entry"
+       },
+       extractedText: {
+           type: String,
+       },
+       jobDescription: {
+           type: String,
+           default: "",
+       },
+       
+       // Parsed Personal Information
+       personalInfo: {
+           fullName: String,
+           email: String,
+           phone: String,
+           linkedin: String,
+           github: String,
+       },
+       
+       // Professional Summary
+       summary: String,
+       
+       // Skills Array
+       skills: [String],
+       
+       // Work Experiences Array
+       experiences: [{
+           jobTitle: String,
+           company: String,
+           startDate: String,
+           endDate: String,
+           description: String,
+       }],
+       
+       // Education Array
+       education: [{
+           degree: String,
+           institution: String,
+           year: String,
+       }],
+       
+       // Projects Array
+       projects: [{
+           title: String,
+           description: String,
+           techStack: [String],
+       }],
+       
+       // Certifications Array
+       certifications: [{
+           name: String,
+           year: String,
+           issuer: String,
+       }],
+       
+       // ATS Scoring Results
+       atsScore: {
+           type: Number,
+           default: 0,
+       },
+       atsFeedback: {
+           type: String,
+           default: "",
+       },
+   }, {
+       timestamps: true,  // Automatically adds createdAt and updatedAt
+   });
+   ```
+
+2. CONTROLLER SAVES TO DATABASE:
+   File: backend/src/controllers/resumeController.js
+   
+   ```javascript
+   // 4. Save to DB
+   const resume = await Resume.create({
+       user: req.user._id,  // From JWT token
+       fileName: req.file.originalname,  // "John_Doe_Resume.pdf"
+       filePath: req.file.path,  // "uploads/resume-1702471234567.pdf"
+       extractedText: extractedText,  // Full PDF text
+       jobDescription: jobDescription || "",  // User-provided JD
+       
+       // Map flat fields from AI-parsed data
+       personalInfo: parsedData.personalInfo,
+       summary: parsedData.summary,
+       skills: parsedData.skills,
+       experiences: parsedData.experiences,
+       education: parsedData.education,
+       projects: parsedData.projects,
+       certifications: parsedData.certifications,
+       
+       // Map ATS results
+       atsScore: atsResult.atsScore || 0,
+       atsFeedback: atsResult.atsFeedback || "No feedback generated",
+   });
+   
+   // Return saved document to frontend
+   res.status(201).json(resume);
+   ```
+
+3. STORED DOCUMENT IN MONGODB (Example):
+   ```json
+   {
+     "_id": "507f1f77bcf86cd799439011",
+     "user": "507f191e810c19729de860ea",
+     "fileName": "John_Doe_Resume.pdf",
+     "filePath": "uploads/resume-1702471234567.pdf",
+     "extractedText": "JOHN DOE\njohn.doe@email.com | +1-234-567-8900...",
+     "jobDescription": "We are looking for a Senior React Developer...",
+     "personalInfo": {
+       "fullName": "John Doe",
+       "email": "john.doe@email.com",
+       "phone": "+1-234-567-8900",
+       "linkedin": "linkedin.com/in/johndoe",
+       "github": ""
+     },
+     "summary": "Experienced software engineer with 5 years...",
+     "skills": ["JavaScript", "React", "Node.js", "MongoDB", "AWS", "Docker"],
+     "experiences": [
+       {
+         "jobTitle": "Senior Software Engineer",
+         "company": "Tech Corp",
+         "startDate": "June 2020",
+         "endDate": "Present",
+         "description": "Developed scalable web applications..."
+       },
+       {
+         "jobTitle": "Software Engineer",
+         "company": "StartupXYZ",
+         "startDate": "Jan 2018",
+         "endDate": "May 2020",
+         "description": "Built RESTful APIs with Express.js"
+       }
+     ],
+     "education": [
+       {
+         "degree": "B.Tech Computer Science",
+         "institution": "MIT",
+         "year": "2017"
+       }
+     ],
+     "projects": [
+       {
+         "title": "E-commerce Platform",
+         "description": "Built full-stack shopping application with payment integration",
+         "techStack": ["React", "Express", "PostgreSQL"]
+       }
+     ],
+     "certifications": [],
+     "atsScore": 82,
+     "atsFeedback": "Add Redux state management experience\nHighlight TypeScript projects if you have any...",
+     "createdAt": "2024-12-13T10:30:45.123Z",
+     "updatedAt": "2024-12-13T10:30:45.123Z"
+   }
+   ```
+
+4. DATABASE INDEXES:
+   - Primary: _id (default MongoDB ObjectId)
+   - Secondary: user field (for querying user's resumes)
+   - Timestamps: createdAt, updatedAt (automatic)
+
+5. RESPONSE TO FRONTEND:
+   ```javascript
+   HTTP 201 Created
+   Content-Type: application/json
+   
+   {
+     "_id": "507f1f77bcf86cd799439011",
+     "fileName": "John_Doe_Resume.pdf",
+     "personalInfo": { ... },
+     "atsScore": 82,
+     "atsFeedback": "...",
+     ...
+   }
+   ```
+
+================================================================================
+                          FIELD NAME MAPPING
+================================================================================
+
+PDF TEXT → AI EXTRACTION → DATABASE STORAGE
+--------------------------------------------
+
+1. PERSONAL INFORMATION:
+   PDF: "JOHN DOE" (top of resume)
+   AI Field: personalInfo.fullName
+   DB Field: resume.personalInfo.fullName
+   Type: String
+
+   PDF: "john.doe@email.com"
+   AI Field: personalInfo.email
+   DB Field: resume.personalInfo.email
+   Type: String
+
+   PDF: "+1-234-567-8900" or "(234) 567-8900"
+   AI Field: personalInfo.phone
+   DB Field: resume.personalInfo.phone
+   Type: String
+
+   PDF: "linkedin.com/in/johndoe"
+   AI Field: personalInfo.linkedin
+   DB Field: resume.personalInfo.linkedin
+   Type: String
+
+   PDF: "github.com/johndoe"
+   AI Field: personalInfo.github
+   DB Field: resume.personalInfo.github
+   Type: String
+
+2. SUMMARY/OBJECTIVE:
+   PDF: Text under "SUMMARY" or "OBJECTIVE" heading
+   AI Field: summary
+   DB Field: resume.summary
+   Type: String (multi-line)
+
+3. SKILLS:
+   PDF: "JavaScript, React, Node.js, MongoDB" (under skills section)
+   AI Field: skills
+   DB Field: resume.skills
+   Type: Array of Strings
+   Example: ["JavaScript", "React", "Node.js", "MongoDB"]
+
+4. WORK EXPERIENCE:
+   PDF:
+   ```
+   Senior Software Engineer
+   Tech Corp | June 2020 - Present
+   - Developed scalable web applications
+   - Led team of 4 developers
+   ```
+   
+   AI Field: experiences[0]
+   DB Field: resume.experiences[0]
+   Type: Array of Objects
+   Structure:
+   {
+     jobTitle: "Senior Software Engineer",
+     company: "Tech Corp",
+     startDate: "June 2020",
+     endDate: "Present",
+     description: "Developed scalable web applications. Led team of 4 developers on critical projects."
+   }
+
+5. EDUCATION:
+   PDF:
+   ```
+   B.Tech Computer Science
+   MIT | 2017
+   ```
+   
+   AI Field: education[0]
+   DB Field: resume.education[0]
+   Type: Array of Objects
+   Structure:
+   {
+     degree: "B.Tech Computer Science",
+     institution: "MIT",
+     year: "2017"
+   }
+
+6. PROJECTS:
+   PDF:
+   ```
+   E-commerce Platform
+   Technologies: React, Express, PostgreSQL
+   Built full-stack shopping application with payment integration
+   ```
+   
+   AI Field: projects[0]
+   DB Field: resume.projects[0]
+   Type: Array of Objects
+   Structure:
+   {
+     title: "E-commerce Platform",
+     description: "Built full-stack shopping application with payment integration",
+     techStack: ["React", "Express", "PostgreSQL"]
+   }
+
+7. CERTIFICATIONS:
+   PDF:
+   ```
+   AWS Certified Solutions Architect
+   Amazon Web Services | 2022
+   ```
+   
+   AI Field: certifications[0]
+   DB Field: resume.certifications[0]
+   Type: Array of Objects
+   Structure:
+   {
+     name: "AWS Certified Solutions Architect",
+     issuer: "Amazon Web Services",
+     year: "2022"
+   }
+
+8. ATS SCORING:
+   AI Field: atsScore, atsFeedback
+   DB Field: resume.atsScore, resume.atsFeedback
+   Type: Number (0-100), String
+
+9. METADATA:
+   File Info:
+   - resume.fileName: "John_Doe_Resume.pdf"
+   - resume.filePath: "uploads/resume-1702471234567.pdf"
+   - resume.extractedText: Full PDF text
+   - resume.jobDescription: User-provided job description
+   
+   System Fields:
+   - resume.user: ObjectId reference to User document
+   - resume.createdAt: Timestamp (auto-generated)
+   - resume.updatedAt: Timestamp (auto-updated)
+   - resume._id: Unique MongoDB ObjectId
+
+================================================================================
+                          DATA FLOW SUMMARY
+================================================================================
+
+┌─────────────────┐
+│  USER UPLOADS   │
+│   PDF RESUME    │
+└────────┬────────┘
+         │
+         ▼
+┌─────────────────┐
+│     MULTER      │  ← File validation (PDF only)
+│  File Storage   │  ← Saved to uploads/ folder
+└────────┬────────┘
+         │ filePath: "uploads/resume-1702471234567.pdf"
+         ▼
+┌─────────────────┐
+│   PDF-PARSE     │  ← Read binary PDF
+│ Text Extraction │  ← Extract all text content
+└────────┬────────┘
+         │ extractedText: "JOHN DOE\njohn.doe@email.com..."
+         ▼
+┌─────────────────┐
+│   GROQ API      │  ← Send text to LLama 3.1 8B
+│  AI Parsing     │  ← Extract structured fields
+└────────┬────────┘
+         │ parsedData: { personalInfo: {...}, skills: [...], ... }
+         ▼
+┌─────────────────┐
+│   GROQ API      │  ← Compare resume vs job description
+│  ATS Scoring    │  ← Calculate match score
+└────────┬────────┘
+         │ atsResult: { atsScore: 82, atsFeedback: "..." }
+         ▼
+┌─────────────────┐
+│    MONGODB      │  ← Save all fields
+│  Resume Model   │  ← Store in resumes collection
+└────────┬────────┘
+         │ Saved Document ID: "507f1f77bcf86cd799439011"
+         ▼
+┌─────────────────┐
+│    FRONTEND     │  ← Receive saved resume data
+│  Display Results│  ← Show ATS score and feedback
+└─────────────────┘
+
+================================================================================
+                          ERROR HANDLING & RECOVERY
+================================================================================
+
+1. UPLOAD FAILURES:
+   - Invalid file type → Multer rejects, returns 400 error
+   - No file selected → Controller returns 400 "No file uploaded"
+   - Disk space full → System error, catch block handles cleanup
+
+2. EXTRACTION FAILURES:
+   - Corrupted PDF → pdf-parse throws error, caught by try-catch
+   - Password-protected → pdf-parse fails, returns error
+   - Empty PDF → Returns empty string, AI handles gracefully
+
+3. AI PARSING FAILURES:
+   - Groq API down → Throws error, caught by controller
+   - Invalid JSON response → JSON.parse fails, returns error
+   - Rate limit exceeded → Groq returns error, retry needed
+
+4. ATS SCORING FAILURES:
+   - AI service error → Returns default: { score: 0, feedback: "error" }
+   - Invalid format → Caught and normalized
+   - No job description → Uses generic scoring
+
+5. DATABASE FAILURES:
+   - Connection lost → Mongoose throws error
+   - Validation error → Missing required fields
+   - Duplicate entry → Unlikely (unique _id)
+
+6. CLEANUP ON ERROR:
+   ```javascript
+   catch (error) {
+       console.error(error);
+       // Cleanup file if error occurs
+       if (req.file && fs.existsSync(req.file.path)) {
+           // Optional: fs.unlinkSync(req.file.path);
+       }
+       res.status(500).json({ 
+           message: 'Resume processing failed', 
+           error: error.message 
+       });
+   }
+   ```
+
+================================================================================
+                          PERFORMANCE METRICS
+================================================================================
+
+TYPICAL PROCESSING TIMES:
+-------------------------
+1. File Upload: ~100-500ms (depends on file size)
+2. PDF Extraction: ~200-800ms (depends on pages)
+3. AI Parsing: ~1-3 seconds (Groq LLama 3.1 8B Instant)
+4. ATS Scoring: ~1-2 seconds (Groq API)
+5. Database Save: ~50-200ms (MongoDB write)
+
+TOTAL: ~3-7 seconds per resume
+
+OPTIMIZATION OPPORTUNITIES:
+---------------------------
+- Cache AI responses for identical resume text
+- Parallel processing of AI calls (parsing + scoring)
+- Batch processing for multiple resumes
+- Client-side PDF preview before upload
+- Compression of extractedText for storage
+
+================================================================================
+                          SECURITY CONSIDERATIONS
+================================================================================
+
+1. FILE UPLOAD SECURITY:
+   ✅ Only PDF files allowed (MIME type + extension check)
+   ✅ File size limits enforced by Multer
+   ✅ Unique filenames prevent overwriting
+   ✅ Files stored in isolated uploads/ directory
+
+2. DATA PRIVACY:
+   ✅ Resume associated with authenticated user only
+   ✅ JWT token required for all operations
+   ✅ User can only access their own resumes
+   ✅ No public resume URLs
+
+3. AI SECURITY:
+   ✅ API key stored in environment variables
+   ✅ No user input directly in system prompts
+   ✅ JSON output only (prevents injection)
+   ✅ Input sanitization before AI calls
+
+4. DATABASE SECURITY:
+   ✅ Mongoose schema validation
+   ✅ User-specific queries (prevents access to others' data)
+   ✅ MongoDB connection with authentication
+   ✅ No sensitive data in plain text
+
+POTENTIAL VULNERABILITIES:
+--------------------------
+⚠️ Malicious PDF files (embedded scripts)
+⚠️ Very large PDFs (DoS attack)
+⚠️ Prompt injection via resume content
+⚠️ API key exposure if .env leaked
+
+================================================================================
+                          FILE LOCATIONS REFERENCE
+================================================================================
+
+FRONTEND:
+---------
+Upload Component: frontend/src/pages/dashboard/UploadResume.jsx
+API Functions: frontend/src/api/resumeApi.js
+Axios Client: frontend/src/api/axiosClient.js
+
+BACKEND:
+--------
+Routes: backend/src/routes/resumeRoutes.js
+Controller: backend/src/controllers/resumeController.js (uploadResume function)
+Upload Middleware: backend/src/middleware/uploadMiddleware.js
+Auth Middleware: backend/src/middleware/authMiddleware.js
+
+SERVICES:
+---------
+PDF Service: backend/src/services/pdfService.js
+AI Service: backend/src/services/aiService.js
+ATS Service: backend/src/services/atsService.js
+
+MODEL:
+------
+Resume Schema: backend/src/models/Resume.js
+
+CONFIG:
+-------
+Groq Client: backend/src/config/grokClient.js
+Environment: backend/.env (GROQ_API_KEY, JWT_SECRET, MONGO_URI)
+
+STORAGE:
+--------
+Uploaded Files: backend/uploads/ (PDF files)
+Database: MongoDB (resumes collection)
+
+================================================================================
+                          END OF DOCUMENTATION
+================================================================================

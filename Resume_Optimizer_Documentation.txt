@@ -1,0 +1,58 @@
+# Resume Optimizer - Feature Documentation
+
+## 1. How It Works
+The 'Resume Optimizer' is an AI-powered tool designed to analyze a user's resume against a specific Job Description (JD). It provides an Applicant Tracking System (ATS) score, detailed feedback, and an optimized version of the resume tailored to the JD.
+
+**Key Capabilities:**
+- **ATS Scoring:** Calculates a match score (0-100) based on keyword overlap and relevance.
+- **Detailed Feedback:** Provides feedback on missing skills, formatting issues, and content gaps.
+- **AI Optimization:** Generates an optimized version of the resume (specifically targeting the Professional Summary and Skills sections) to better align with the target job.
+- **Gap Analysis:** Although legal constraints prevent fabricating experience, the system highlights what genuine experience is missing.
+
+## 2. Key Functions
+
+### Frontend (User Interface)
+- **`ResumeATS.jsx`**: The main page component that handles the display and interaction.
+  - **`handleOptimize`**: Key function triggered when the user initiates optimization.
+  - **`fetchResume`**: Retrieves the initial resume data when the page loads.
+  - **`ResumeScoreCard`**: Component to display the ATS score and feedback visually.
+  - **`OptimizedResumeView`**: Component to render the AI-generated optimized resume details.
+
+### Backend (Server Logic)
+- **`resumeController.js`**: Contains the controller logic.
+  - **`optimizeResume`**: The main controller function that handles the optimization request. It validates the user, retrieves the resume, and coordinates the AI service.
+  - **`getResumeById`**: Fetches resume details for the initial view.
+- **`aiService.js` / `optimizeService.js`**: Helper services (implied) that interface with the AI provider (e.g., Groq, OpenAI) to generate the content.
+
+## 3. How Functions Are Triggered
+
+1.  **Initial Load**: When the user navigates to the analysis page, `useEffect` triggers `fetchResume`. This calls `getResumeById` API to populate the initial view.
+2.  **User Action**: The user clicks the **"AI Optimize Resume"** button.
+3.  **Condition Check**: The button is disabled if `optimizing` is true or if `resume.jobDescription` is missing.
+4.  **Trigger**: Clicking the button fires `handleOptimize`.
+
+## 4. UI to Backend Connection & Data Flow
+
+The flow of data during an optimization request is as follows:
+
+1.  **Frontend Trigger**:
+    - The user clicks "AI Optimize Resume".
+    - `handleOptimize` executes in `ResumeATS.jsx`.
+    - Note: The system requires a Job Description to be present. If missing, it alerts the user.
+
+2.  **API Request**:
+    - The frontend makes an asynchronous `POST` request to `/api/resume/optimize`.
+    - **Payload**: `{ resumeId: "...", jobDescription: "..." }`.
+
+3.  **Backend Processing (`resumeController.js` -> `optimizeResume`)**:
+    - The server receives the request and validates the JWT token (Authentication).
+    - It verifies the `resumeId` and checks if the resume belongs to the authenticated user.
+    - It retrieves the full resume data from MongoDB.
+    - It calls the `generateOptimizedResume` service, passing the resume data and the target Job Description.
+    - The AI service processes the data and returns a JSON object containing the optimized summary, skills, etc.
+    - The backend responds with this JSON data.
+
+4.  **Frontend Update**:
+    - `handleOptimize` receives the response data.
+    - `setOptimizedData(data)` updates the React state.
+    - The UI re-renders to show the `OptimizedResumeView` component in the right-hand column, displaying the AI-suggested improvements side-by-side with the original analysis.

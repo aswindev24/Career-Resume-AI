@@ -1,0 +1,1009 @@
+================================================================================
+                SKILL UP WITH COURSES - DETAILED DOCUMENTATION
+================================================================================
+
+FEATURE OVERVIEW:
+-----------------
+The "Skill Up with Courses" feature provides AI-powered career guidance and 
+personalized learning recommendations. It analyzes a user's resume to identify 
+career gaps, evaluate skills, suggest future career paths, and recommend 
+specific courses from popular online learning platforms. This helps users 
+understand their professional standing and plan their upskilling journey.
+
+================================================================================
+                          HOW THE FEATURE WORKS
+================================================================================
+
+WORKFLOW:
+---------
+1. User navigates to "Skill Up with Courses" from dashboard sidebar
+2. System fetches all user's previously uploaded/created resumes
+3. User selects a resume from dropdown
+4. User clicks "Generate Analysis" button
+5. System sends resume data to AI service
+6. AI analyzes:
+   - Career gaps and timeline inconsistencies
+   - Skills assessment (strengths and weaknesses)
+   - Future career path recommendations
+   - Relevant course recommendations from platforms like Udemy, Coursera, etc.
+7. Results displayed in organized sections:
+   - Gap & Timeline Analysis
+   - Skills Assessment
+   - Recommended Career Paths (with specific roles and advice)
+   - Recommended Courses (with titles, platforms, and reasons)
+8. User can re-analyze with different resumes or review recommendations
+
+================================================================================
+                          ALL FUNCTIONS IN THE FEATURE
+================================================================================
+
+FRONTEND FUNCTIONS (CourseRecommendations.jsx):
+------------------------------------------------
+
+1. STATE MANAGEMENT FUNCTIONS:
+
+   a) resumes (State)
+      - Purpose: Stores all user resumes fetched from backend
+      - Type: Array of resume objects
+      - Structure: [{ _id, fileName, createdAt, ...resumeFields }]
+      - Default: []
+
+   b) selectedResume (State)
+      - Purpose: Stores the ID of currently selected resume
+      - Type: String (MongoDB ObjectId)
+      - Default: '' (first resume ID once loaded)
+      - Used in: API call to identify which resume to analyze
+
+   c) analysis (State)
+      - Purpose: Stores AI-generated analysis results
+      - Type: Object or null
+      - Structure:
+        {
+          gapAnalysis: string,
+          skillsFeedback: string,
+          careerPath: [
+            { role: string, advice: string }
+          ],
+          recommendations: [
+            { courseTitle: string, platform: string, reason: string }
+          ]
+        }
+      - Default: null (indicates no analysis performed yet)
+
+   d) loading (State)
+      - Purpose: Tracks if analysis API call is in progress
+      - Type: Boolean
+      - Default: false
+      - Used for: Disabling button, showing loader
+
+   e) fetchingResumes (State)
+      - Purpose: Tracks if initial resume list is being fetched
+      - Type: Boolean
+      - Default: true
+      - Used for: Showing loader during initial mount
+
+2. LIFECYCLE FUNCTIONS:
+
+   a) useEffect() - Initial Data Fetch
+      - Trigger: Component mount (empty dependency array)
+      - Purpose: Fetch user's resume list on page load
+      
+      Workflow:
+      1. Defines async fetchResumes() function
+      2. Calls getResumes() API
+      3. Updates resumes state with response data
+      4. Auto-selects first resume if available (data[0]._id)
+      5. Catches and logs errors
+      6. Sets fetchingResumes to false in finally block
+      7. Invokes fetchResumes()
+
+      Code Flow:
+      ```
+      useEffect(() => {
+          const fetchResumes = async () => {
+              try {
+                  const { data } = await getResumes();
+                  setResumes(data);
+                  if (data.length > 0) setSelectedResume(data[0]._id);
+              } catch (error) {
+                  console.error("Failed to load resumes");
+              } finally {
+                  setFetchingResumes(false);
+              }
+          };
+          fetchResumes();
+      }, []);
+      ```
+
+3. EVENT HANDLERS:
+
+   a) handleSubmit(e)
+      - Purpose: Trigger career analysis when form is submitted
+      - Trigger: onSubmit event of form
+      - Parameters: e (form submit event)
+      
+      Workflow:
+      1. Prevents default form submission: e.preventDefault()
+      2. Guard clause: Returns early if no resume selected
+      3. Sets loading to true
+      4. Resets analysis to null (clears previous results)
+      5. Calls getCourseRecommendations API with { resumeId }
+      6. Updates analysis state with response data
+      7. Catches and logs errors
+      8. Sets loading to false in finally block
+
+      Error Handling:
+      - Network errors caught and logged
+      - No user notification (could be enhanced)
+      - Loading state always cleared in finally
+
+4. CONDITIONAL RENDERING FUNCTIONS:
+
+   a) Initial Loader Check
+      - Condition: fetchingResumes === true
+      - Renders: <Loader /> component
+      - Purpose: Show loading state while fetching resume list
+
+   b) Analysis Results Rendering
+      - Condition: analysis !== null
+      - Renders: Complete analysis UI with 4 sections
+      - Purpose: Display AI-generated insights and recommendations
+
+================================================================================
+                        HOW FUNCTIONS ARE TRIGGERED
+================================================================================
+
+TRIGGER CHAIN:
+--------------
+
+1. PAGE LOAD (Component Mount):
+   
+   Browser loads UserDashboard → User clicks "Skill Up with Courses"
+        ↓
+   UserDashboard renders CourseRecommendations component
+        ↓
+   useEffect() hook executes (dependency array [])
+        ↓
+   fetchResumes() async function called
+        ↓
+   getResumes() API call initiated
+        ↓
+   Backend responds with resume array
+        ↓
+   State updates:
+   - setResumes(data)
+   - setSelectedResume(data[0]._id) if data.length > 0
+   - setFetchingResumes(false)
+        ↓
+   Component re-renders with dropdown populated
+
+2. RESUME SELECTION:
+   
+   User clicks dropdown → onChange event fires
+        ↓
+   onChange={(e) => setSelectedResume(e.target.value)}
+        ↓
+   selectedResume state updated with new resume ID
+        ↓
+   Dropdown UI updates to show selected resume
+
+3. ANALYSIS GENERATION:
+   
+   User clicks "Generate Analysis" button
+        ↓
+   Button click triggers onSubmit on form (type="submit")
+        ↓
+   handleSubmit(e) function executes
+        ↓
+   e.preventDefault() stops page reload
+        ↓
+   Guard: if (!selectedResume) return;
+        ↓
+   setLoading(true) → Button disabled, shows "Analyzing..."
+        ↓
+   setAnalysis(null) → Clears previous results
+        ↓
+   getCourseRecommendations({ resumeId: selectedResume }) API call
+        ↓
+   [Backend processing occurs - see next section]
+        ↓
+   Response received: { data: { gapAnalysis, skillsFeedback, careerPath, recommendations } }
+        ↓
+   setAnalysis(data) → Triggers re-render
+        ↓
+   Analysis UI sections appear with animated fade-in
+        ↓
+   setLoading(false) → Button re-enabled
+
+4. ERROR SCENARIOS:
+
+   Scenario A: No resumes found
+   - useEffect completes with empty data array
+   - Dropdown shows no options
+   - Submit button disabled (required attribute on select with no valid option)
+
+   Scenario B: API failure during analysis
+   - getCourseRecommendations() throws error
+   - Catch block executes: console.error(error)
+   - analysis stays null (no results shown)
+   - setLoading(false) in finally block
+   - Button re-enabled for retry
+
+================================================================================
+                    UI-BACKEND CONNECTION DETAILS
+================================================================================
+
+CONNECTION ARCHITECTURE:
+------------------------
+
+FRONTEND LAYER:
+File: frontend/src/pages/dashboard/CourseRecommendations.jsx
+Dependencies:
+- API Functions: getCourseRecommendations, getResumes
+- Components: CourseCard, Loader
+- Icons: BookOpen, TrendingUp, AlertTriangle, CheckCircle
+
+API LAYER:
+File: frontend/src/api/careerApi.js
+
+Function: getCourseRecommendations(data)
+```javascript
+export const getCourseRecommendations = (data) => {
+    return axiosClient.post('/career/recommendations', data);
+};
+```
+- Method: POST
+- Endpoint: /career/recommendations
+- Payload: { resumeId: string }
+- Returns: Promise with axios response
+
+File: frontend/src/api/resumeApi.js
+
+Function: getResumes()
+```javascript
+export const getResumes = () => {
+    return axiosClient.get('/resume');
+};
+```
+- Method: GET
+- Endpoint: /resume
+- No payload
+- Returns: Promise with user's resumes array
+
+AXIOS CLIENT LAYER:
+File: frontend/src/api/axiosClient.js
+- Base URL: http://localhost:5000/api (or production URL)
+- Request Interceptor: Adds Authorization header with JWT token
+- Response Interceptor: Handles global errors (401, 500, etc.)
+
+BACKEND ROUTING LAYER:
+File: backend/src/routes/careerRoutes.js
+```javascript
+router.post('/recommendations', protect, getCourseRecommendations);
+```
+- Path: POST /api/career/recommendations
+- Middleware: protect (JWT authentication)
+- Handler: careerController.getCourseRecommendations
+
+BACKEND CONTROLLER LAYER:
+File: backend/src/controllers/careerController.js
+
+Function: getCourseRecommendations(req, res)
+Line Count: 95 lines
+
+Detailed Processing:
+--------------------
+
+1. EXTRACT REQUEST DATA:
+   ```javascript
+   const { resumeId } = req.body;
+   ```
+   - Gets resumeId from request body
+   - This is the MongoDB _id of selected resume
+
+2. INPUT VALIDATION:
+   ```javascript
+   if (resumeId) {
+       const resume = await Resume.findById(resumeId);
+       if (!resume) {
+           return res.status(404).json({ message: 'Resume not found' });
+       }
+   } else {
+       return res.status(400).json({ message: 'Please select a resume for analysis.' });
+   }
+   ```
+   - Checks if resumeId provided
+   - Fetches resume from MongoDB
+   - Returns 404 if not found
+   - Returns 400 if no resumeId
+
+3. BUILD CONTEXT FOR AI:
+   ```javascript
+   profileContext = `
+       RESUME CONTEXT:
+       - Skills: ${resume.skills.join(', ')}
+       - Education: ${JSON.stringify(resume.education)}
+       - Experience: ${JSON.stringify(resume.experiences)}
+       - Projects: ${JSON.stringify(resume.projects)}
+   `;
+   ```
+   - Constructs formatted string with resume data
+   - Includes skills, education, experiences, projects
+   - JSON.stringify for structured data
+
+4. AI CONFIGURATION:
+   
+   System Prompt:
+   ```javascript
+   const systemPrompt = `
+   You are a senior Career Counselor and Technical Recruiter.
+   
+   STRICT RULES:
+   - Output ONLY valid JSON.
+   - NO markdown, NO text outside JSON, NO explanations.
+   - Do NOT include any unescaped quotes inside strings.
+   - usage of JSON.parse() on your output MUST NOT fail.
+   
+   JSON format:
+   {
+     "gapAnalysis": "String. Detailed observation of years/gaps.",
+     "skillsFeedback": "String. Brief evaluation of tech stack.",
+     "careerPath": [
+       { "role": "String", "advice": "String" }
+     ],
+     "recommendations": [
+       { "courseTitle": "String", "platform": "String", "reason": "String" }
+     ]
+   }
+   `;
+   ```
+   - Strict JSON output requirement
+   - Defines exact structure AI must follow
+   - Prevents markdown wrapper issues
+
+5. GROQ API CALL:
+   ```javascript
+   const chatCompletion = await grokClient.chat.completions.create({
+       messages: [
+           { role: 'system', content: systemPrompt },
+           { role: 'user', content: profileContext }
+       ],
+       model: 'llama-3.1-8b-instant',
+       temperature: 0.2,
+   });
+   ```
+   - Uses Groq client (configured in grokClient.js)
+   - Model: LLama 3.1 8B Instant (fast inference)
+   - Temperature: 0.2 (low for more deterministic output)
+   - Messages: System prompt + user context
+
+6. RESPONSE PARSING:
+   ```javascript
+   let output = chatCompletion.choices[0]?.message?.content || "{}";
+   
+   // Clean the AI Response
+   output = output.trim();
+   output = output.replace(/```json/g, "").replace(/```/g, "");
+   
+   const firstBrace = output.indexOf("{");
+   const lastBrace = output.lastIndexOf("}");
+   
+   if (firstBrace !== -1 && lastBrace !== -1) {
+       output = output.substring(firstBrace, lastBrace + 1);
+   }
+   ```
+   - Extracts message content from AI response
+   - Removes markdown code blocks (```json, ```)
+   - Finds first { and last } to extract pure JSON
+   - Handles cases where AI adds text before/after JSON
+
+7. JSON PARSING AND RESPONSE:
+   ```javascript
+   try {
+       const result = JSON.parse(output);
+       res.json(result);
+   } catch (error) {
+       console.error("Invalid AI JSON:", output);
+       res.status(500).json({ message: 'AI Parsing Error', details: error.message });
+   }
+   ```
+   - Attempts to parse cleaned output as JSON
+   - On success: Sends parsed JSON to frontend
+   - On failure: Returns 500 error with details
+   - Logs invalid output for debugging
+
+8. ERROR HANDLING:
+   ```javascript
+   catch (error) {
+       console.error("Career Rec Error:", error);
+       res.status(500).json({ message: 'Failed to generate career analysis' });
+   }
+   ```
+   - Catches all errors (DB, API, parsing)
+   - Logs to console
+   - Returns generic 500 error
+
+================================================================================
+                        COMPLETE DATA FLOW DIAGRAM
+================================================================================
+
+USER ACTION: Clicks "Generate Analysis"
+    ↓
+FRONTEND: handleSubmit(e)
+    ↓
+FRONTEND: getCourseRecommendations({ resumeId })
+    ↓
+AXIOS CLIENT: POST /career/recommendations + JWT Token
+    ↓
+BACKEND ROUTE: /api/career/recommendations
+    ↓
+MIDDLEWARE: protect (verifies JWT, attaches req.user)
+    ↓
+CONTROLLER: getCourseRecommendations(req, res)
+    ↓
+VALIDATION: Check resumeId exists
+    ↓
+DATABASE: Resume.findById(resumeId)
+    ↓
+DATA PREP: Build profileContext string
+    ↓
+AI SERVICE: grokClient.chat.completions.create()
+    ↓
+GROQ API: Process with LLama 3.1 model
+    ↓
+AI RESPONSE: JSON string with analysis
+    ↓
+BACKEND: Clean and parse JSON
+    ↓
+BACKEND: res.json(result)
+    ↓
+AXIOS: Receive response
+    ↓
+FRONTEND: setAnalysis(data)
+    ↓
+REACT: Re-render with analysis results
+    ↓
+UI: Display Gap Analysis, Skills Feedback, Career Paths, Courses
+
+================================================================================
+                          COMPONENT BREAKDOWN
+================================================================================
+
+UI STRUCTURE:
+-------------
+
+1. HEADER SECTION:
+   - Title: "Career & Skill Analysis"
+   - Description paragraph
+   - Purpose: Orient user to feature
+
+2. SELECTION AREA (White card):
+   Components:
+   - <form> with flexbox layout
+   - <select> dropdown with resumes
+   - <button> for submission
+   
+   Features:
+   - Auto-populated from resumes state
+   - Shows resume filename + creation date
+   - Required field validation
+   - Disabled during loading
+
+3. LOADING STATE:
+   - Conditional: {loading && <Loader />}
+   - Shows spinner during API call
+
+4. ANALYSIS RESULTS (Conditional: analysis !== null):
+
+   a) Gap & Skills Section (Grid: 2 columns on md+)
+      
+      Card 1: Gap & Timeline Analysis
+      - Border: Yellow left border
+      - Icon: AlertTriangle (yellow)
+      - Content: analysis.gapAnalysis text
+      - Purpose: Highlight career gaps, inconsistencies
+      
+      Card 2: Skills Assessment
+      - Border: Blue left border
+      - Icon: CheckCircle (blue)
+      - Content: analysis.skillsFeedback text
+      - Purpose: Evaluate technical skills
+
+   b) Career Paths Section (Gray background container)
+      - Icon: TrendingUp (purple)
+      - Title: "Recommended Career Paths"
+      - Grid: 2 columns on md+
+      - Cards: Map over analysis.careerPath array
+        * Each card shows:
+          - role (bold, purple)
+          - advice (gray text)
+
+   c) Courses Section
+      - Icon: BookOpen (green)
+      - Title: "Recommended Courses"
+      - Grid: 3 columns on lg+, 2 on md, 1 on mobile
+      - Components: <CourseCard /> for each recommendation
+        * Props: course object { courseTitle, platform, reason }
+
+COURSECARD COMPONENT:
+---------------------
+File: frontend/src/components/CourseCard/CourseCard.jsx
+
+Purpose: Display individual course recommendation
+
+Expected Props:
+- courseTitle: string
+- platform: string (e.g., "Udemy", "Coursera")
+- reason: string (why this course is recommended)
+
+Typical Display:
+- Card with hover effects
+- Course title as heading
+- Platform badge/label
+- Reason text
+- Possibly a link or enroll button
+
+================================================================================
+                          KEY TECHNOLOGIES USED
+================================================================================
+
+FRONTEND TECHNOLOGIES:
+----------------------
+1. React (Hooks):
+   - useState: State management
+   - useEffect: Side effects (data fetching)
+
+2. Lucide-react Icons:
+   - BookOpen: Courses section
+   - TrendingUp: Career paths
+   - AlertTriangle: Gap analysis
+   - CheckCircle: Skills assessment
+
+3. Axios:
+   - HTTP client
+   - Centralized error handling
+   - JWT token management
+
+4. Tailwind CSS:
+   - Utility classes for styling
+   - Responsive grid layouts
+   - Animations (animate-fade-in)
+
+BACKEND TECHNOLOGIES:
+---------------------
+1. Express.js:
+   - RESTful API routing
+   - Middleware chain (protect)
+
+2. Mongoose/MongoDB:
+   - Resume model queries
+   - findById operations
+
+3. Groq API Integration:
+   - File: backend/src/config/grokClient.js
+   - LLama 3.1 8B Instant model
+   - Fast inference for analysis
+
+4. JWT (jsonwebtoken):
+   - Authentication middleware
+   - User identification
+
+AI MODEL DETAILS:
+-----------------
+Model: LLama 3.1 8B Instant
+Provider: Groq (https://groq.com)
+Response Time: ~1-3 seconds
+Temperature: 0.2 (consistent outputs)
+Max Tokens: Default (sufficient for JSON response)
+
+================================================================================
+                          ERROR HANDLING STRATEGIES
+================================================================================
+
+FRONTEND ERROR SCENARIOS:
+-------------------------
+
+1. No Resumes Available:
+   - Detection: resumes.length === 0 after fetch
+   - Behavior: Dropdown shows no options, submit disabled
+   - Enhancement Opportunity: Show "Upload resume first" message
+
+2. Network Failure:
+   - Catch block in handleSubmit
+   - Logged to console
+   - analysis stays null
+   - Enhancement: Show user-friendly error message
+
+3. Invalid API Response:
+   - If response doesn't match expected structure
+   - Component will try to render undefined values
+   - Enhancement: Validate response structure
+
+BACKEND ERROR SCENARIOS:
+------------------------
+
+1. Resume Not Found (404):
+   - Cause: resumeId doesn't exist or deleted
+   - Response: { message: 'Resume not found' }
+   - Frontend: Caught in catch block
+
+2. No Resume Selected (400):
+   - Cause: Empty or missing resumeId
+   - Response: { message: 'Please select a resume for analysis.' }
+   - Frontend: Should be prevented by form validation
+
+3. AI Parsing Error (500):
+   - Cause: AI returns invalid JSON
+   - Response: { message: 'AI Parsing Error', details: error.message }
+   - Logged: Invalid output for debugging
+
+4. Groq API Failure (500):
+   - Cause: API key invalid, rate limit, network issue
+   - Response: { message: 'Failed to generate career analysis' }
+   - Logged: Full error details
+
+5. Authentication Error (401):
+   - Cause: Invalid/expired JWT token
+   - Handled by: protect middleware
+   - Response: Automatically returns 401
+   - Frontend: Interceptor may redirect to login
+
+================================================================================
+                          SAMPLE DATA STRUCTURES
+================================================================================
+
+RESUME OBJECT (from database):
+-------------------------------
+{
+  "_id": "507f1f77bcf86cd799439011",
+  "user": "507f191e810c19729de860ea",
+  "fileName": "John_Doe_Resume.pdf",
+  "createdAt": "2024-01-15T10:30:00.000Z",
+  "skills": ["JavaScript", "React", "Node.js", "MongoDB"],
+  "education": [
+    {
+      "degree": "B.Tech Computer Science",
+      "institution": "MIT",
+      "year": "2020"
+    }
+  ],
+  "experiences": [
+    {
+      "jobTitle": "Software Engineer",
+      "company": "Tech Corp",
+      "startDate": "2020-06",
+      "endDate": "2023-05",
+      "description": "Developed web applications..."
+    }
+  ],
+  "projects": [
+    {
+      "title": "E-commerce Platform",
+      "description": "Built full-stack app",
+      "techStack": ["React", "Express", "PostgreSQL"]
+    }
+  ]
+}
+
+AI RESPONSE STRUCTURE:
+----------------------
+{
+  "gapAnalysis": "Your career shows a consistent progression from 2020 to 2023. However, there's a potential 6-month gap after leaving Tech Corp. Consider documenting any freelance work, courses, or projects during this period to strengthen your profile.",
+  
+  "skillsFeedback": "Strong foundation in modern JavaScript stack. Your skills in React and Node.js are well-aligned with current market demands. Consider expanding into TypeScript and cloud technologies (AWS/Azure) to increase marketability.",
+  
+  "careerPath": [
+    {
+      "role": "Senior Full-Stack Developer",
+      "advice": "With 3 years of experience, you're positioned for senior roles. Focus on system design, mentoring, and leadership skills. Contribute to open-source projects to build visibility."
+    },
+    {
+      "role": "Frontend Architect",
+      "advice": "Your React expertise could lead to architecture roles. Deepen knowledge in performance optimization, micro-frontends, and state management patterns. Consider certifications in modern frameworks."
+    }
+  ],
+  
+  "recommendations": [
+    {
+      "courseTitle": "Advanced React and Redux",
+      "platform": "Udemy",
+      "reason": "Strengthen your React skills with advanced patterns, hooks optimization, and state management best practices."
+    },
+    {
+      "courseTitle": "TypeScript: The Complete Developer's Guide",
+      "platform": "Udemy",
+      "reason": "TypeScript is increasingly required for senior positions. This course will help you add type safety to your JavaScript projects."
+    },
+    {
+      "courseTitle": "AWS Certified Developer - Associate",
+      "platform": "Coursera",
+      "reason": "Cloud skills are essential for full-stack roles. AWS certification will demonstrate your deployment and infrastructure knowledge."
+    },
+    {
+      "courseTitle": "System Design Interview Preparation",
+      "platform": "Educative",
+      "reason": "As you target senior roles, system design becomes crucial. This course prepares you for technical interviews and real-world architecture decisions."
+    }
+  ]
+}
+
+================================================================================
+                          PERFORMANCE CONSIDERATIONS
+================================================================================
+
+OPTIMIZATION STRATEGIES:
+------------------------
+
+1. LAZY LOADING:
+   - CourseCard component could be lazy loaded
+   - Reduces initial bundle size
+
+2. CACHING:
+   - Resume list could be cached in context/redux
+   - Avoid re-fetching on navigation
+
+3. DEBOUNCING:
+   - If implementing search/filter on resumes
+   - Delay API calls until user stops typing
+
+4. ERROR BOUNDARIES:
+   - Wrap component in React Error Boundary
+   - Prevent entire app crash on component error
+
+5. LOADING STATES:
+   - Use skeleton screens instead of spinner
+   - Better perceived performance
+
+BACKEND OPTIMIZATIONS:
+----------------------
+
+1. DATABASE INDEXING:
+   - Index on user field for faster resume queries
+   - Index on _id for findById
+
+2. RESPONSE COMPRESSION:
+   - Enable gzip compression in Express
+   - Reduce payload size
+
+3. RATE LIMITING:
+   - Limit AI API calls per user
+   - Prevent abuse and cost overruns
+
+4. CACHING:
+   - Cache AI responses for identical resume inputs
+   - Redis or in-memory cache
+   - TTL: 24 hours
+
+5. ASYNC PROCESSING:
+   - For very large resumes, use job queue
+   - Return job ID, poll for results
+
+================================================================================
+                          SECURITY CONSIDERATIONS
+================================================================================
+
+IMPLEMENTED SECURITY:
+---------------------
+
+1. JWT AUTHENTICATION:
+   - All endpoints require valid token
+   - User can only access own resumes
+   - Token verified by protect middleware
+
+2. INPUT VALIDATION:
+   - resumeId validated before DB query
+   - Prevents injection attacks
+
+3. AUTHORIZATION:
+   - Resume ownership check (resume.user === req.user._id)
+   - Not implemented in current code but should be added
+
+4. API KEY SECURITY:
+   - Groq API key stored in environment variables
+   - Never exposed to frontend
+
+POTENTIAL ENHANCEMENTS:
+-----------------------
+
+1. Rate Limiting:
+   - Limit analysis requests per user per day
+   - Prevent API abuse
+
+2. Input Sanitization:
+   - Sanitize resume data before sending to AI
+   - Prevent prompt injection attacks
+
+3. Output Validation:
+   - Validate AI response structure
+   - Ensure no malicious content in recommendations
+
+4. CORS Configuration:
+   - Restrict origins in production
+   - Only allow authorized domains
+
+5. HTTPS:
+   - Enforce HTTPS in production
+   - Protect data in transit
+
+================================================================================
+                          USAGE SCENARIOS
+================================================================================
+
+SCENARIO 1: New Graduate Seeking Guidance
+------------------------------------------
+1. User uploads resume after graduation
+2. Navigates to "Skill Up with Courses"
+3. Selects their resume
+4. Clicks "Generate Analysis"
+5. Receives:
+   - Gap Analysis: "Recent graduate, no career gaps detected"
+   - Skills Feedback: "Good academic foundation, needs practical experience"
+   - Career Paths: Entry-level developer, Junior consultant
+   - Courses: Fundamentals, interview prep, portfolio building
+
+SCENARIO 2: Career Switcher
+----------------------------
+1. User has non-tech background
+2. Completed bootcamp, created resume
+3. Selects resume for analysis
+4. Receives:
+   - Gap Analysis: "Career transition detected from [field] to tech"
+   - Skills Feedback: "Strong motivation, but limited practical experience"
+   - Career Paths: Junior developer, QA engineer (easier entry)
+   - Courses: Best practices, version control, collaboration tools
+
+SCENARIO 3: Experienced Professional Upskilling
+------------------------------------------------
+1. User has 5+ years experience
+2. Wants to stay current
+3. Uploads updated resume
+4. Receives:
+   - Gap Analysis: "Consistent career progression"
+   - Skills Feedback: "Strong in core tech, but missing newer trends"
+   - Career Paths: Tech lead, Engineering manager, Architect
+   - Courses: Leadership, system design, emerging technologies
+
+SCENARIO 4: Career Gap Analysis
+--------------------------------
+1. User had 18-month employment gap
+2. Concerned about resume perception
+3. Runs analysis
+4. Receives:
+   - Gap Analysis: "Significant gap detected. Recommend documenting..."
+   - Skills Feedback: "Skills may be outdated, refresh needed"
+   - Career Paths: Mid-level roles with focus on recent learning
+   - Courses: Refresher courses, current best practices
+
+================================================================================
+                          TROUBLESHOOTING GUIDE
+================================================================================
+
+COMMON ISSUES:
+--------------
+
+1. "No resumes available" / Empty dropdown:
+   - Cause: User hasn't uploaded any resumes
+   - Solution: Navigate to "Resume Optimizer" or "Build Resume" first
+
+2. Analysis button stays disabled:
+   - Cause: No resume selected
+   - Solution: Ensure dropdown has a value selected
+
+3. Loading spinner never stops:
+   - Cause: Backend error, network timeout
+   - Check: Browser console for error logs
+   - Check: Backend server is running
+   - Solution: Refresh page, check network tab
+
+4. "Failed to generate career analysis" error:
+   - Cause: Groq API failure, invalid API key
+   - Check: Backend logs for specific error
+   - Solution: Verify GROQ_API_KEY in .env file
+
+5. Invalid JSON parsing error:
+   - Cause: AI returned non-JSON or malformed JSON
+   - Check: Backend console for "Invalid AI JSON:" log
+   - Solution: Adjust AI prompt, increase temperature, retry
+
+6. Analysis shows but missing fields:
+   - Cause: AI didn't follow exact JSON structure
+   - Frontend: Component tries to render undefined
+   - Solution: Add defensive checks (?.optional chaining)
+
+7. Recommendations show generic courses:
+   - Cause: Resume lacks detailed skills/experience
+   - Solution: Enhance resume with more specifics, re-analyze
+
+================================================================================
+                          FUTURE ENHANCEMENTS
+================================================================================
+
+PLANNED IMPROVEMENTS:
+---------------------
+
+1. MULTIPLE RESUME COMPARISON:
+   - Analyze career progression across multiple resumes
+   - Show timeline of skill development
+
+2. COURSE ENROLLMENT LINKS:
+   - Direct links to course platforms
+   - Affiliate integration for revenue
+
+3. PERSONALIZED LEARNING PATHS:
+   - Multi-step curriculum based on career goal
+   - Track course completion
+
+4. SKILL GAP VISUALIZATION:
+   - Charts showing current vs required skills for target role
+   - Interactive skill trees
+
+5. PEER COMPARISON:
+   - Anonymous benchmarking against similar profiles
+   - Industry standards comparison
+
+6. SAVED ANALYSES:
+   - Store analysis results in database
+   - Track changes over time
+   - Show progress
+
+7. CUSTOM CAREER GOALS:
+   - User inputs desired job title/company
+   - AI tailors recommendations to that goal
+
+8. INTEGRATION WITH JOB BOARDS:
+   - Match analysis with job postings
+   - Highlight skill gaps for specific jobs
+
+9. MENTOR RECOMMENDATIONS:
+   - Suggest industry mentors based on career path
+   - Connect with professionals
+
+10. CERTIFICATION ROADMAPS:
+    - Industry-recognized certifications
+    - Prerequisites and preparation guides
+
+================================================================================
+                              FILE LOCATIONS
+================================================================================
+
+FRONTEND FILES:
+---------------
+Main Component:
+  frontend/src/pages/dashboard/CourseRecommendations.jsx (138 lines)
+
+API Functions:
+  frontend/src/api/careerApi.js (6 lines)
+  frontend/src/api/resumeApi.js (23 lines)
+
+Utilities:
+  frontend/src/api/axiosClient.js (HTTP client configuration)
+
+Child Components:
+  frontend/src/components/CourseCard/CourseCard.jsx
+  frontend/src/components/Loader/Loader.jsx
+
+BACKEND FILES:
+--------------
+Routes:
+  backend/src/routes/careerRoutes.js
+  backend/src/routes/resumeRoutes.js
+
+Controllers:
+  backend/src/controllers/careerController.js (95 lines)
+  backend/src/controllers/resumeController.js (for getResumes)
+
+Models:
+  backend/src/models/Resume.js (Mongoose schema)
+
+Services:
+  backend/src/config/grokClient.js (Groq API configuration)
+
+Middleware:
+  backend/src/middleware/authMiddleware.js (protect function)
+
+Environment:
+  backend/.env (GROQ_API_KEY, JWT_SECRET, MONGO_URI)
+
+================================================================================
+                              END OF DOCUMENTATION
+================================================================================

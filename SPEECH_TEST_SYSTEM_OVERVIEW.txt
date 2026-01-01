@@ -1,0 +1,46 @@
+# Speech Mock Interview System: Technical Overview
+
+This document explains the internal working of the Speech Mock Interview feature in the Career AI Platform.
+
+## 1. Speech-to-Text Conversion (The "Ears")
+The system uses the **Web Speech API** (specifically the `SpeechRecognition` interface) to convert the user's spoken words into text.
+
+*   **Technology Used**: Browser-Native Web Speech API (`window.SpeechRecognition` or `window.webkitSpeechRecognition`).
+*   **How it Works**:
+    1.  When the user clicks the microphone button, the browser requests permission to access the microphone.
+    2.  The browser captures the audio stream in real-time.
+    3.  **Processing**: In Google Chrome, this audio data is securely streamed to Google's speech recognition servers for processing (or handled locally on some devices).
+    4.  **Result**: The browser returns a text string (transcript) of what was said.
+*   **API Keys**: NO external API key is required for this specific part. It is a built-in feature of modern browsers (best supported in Google Chrome).
+*   **Limitations**: It depends on the user's browser support and internet connection (for Chrome's server-based recognition).
+
+## 2. Intelligence & Conversation (The "Brain")
+Once the speech is converted to text, the backend uses the **Groq API** (powered by Llama 3 models) to understand the context and generate responses.
+
+*   **Technology Used**: Groq API (Llama-3.1-8b-instant model) via `SpeechTestController.js`.
+*   **Process Flow**:
+    1.  **Input**: The text transcript from step 1 is sent to the backend endpoint (`/api/interview/speech/answer`).
+    2.  **Context**: The backend sends this text, along with the interview history (previous Q&A) and the target "Job Position" (e.g., "Full Stack Developer"), to the Groq API.
+    3.  **Analysis**: The AI model analyzes the user's answer for technical accuracy and relevance.
+    4.  **Response**: The AI generates two things:
+        *   **Feedback**: How well the user answered the previous question.
+        *   **Next Question**: A relevant follow-up question.
+
+## 3. Reporting System
+After the interview ends, a comprehensive report is generated.
+
+*   **Input**: The full conversation transcript (User's Answers + AI's Questions).
+*   **Analysis**: The Groq API is prompted to act as an "Interview Coach".
+*   **Metrics Evaluated**:
+    *   **Grammar & Speech Patterns**: Since we have the text transcript, the AI looks for sentence structure and clarity.
+    *   **Technical Accuracy**: Did the user use the right terminology?
+    *   **Communication Style**: Was the tone professional?
+*   **Output**: A structured JSON report with a score (0-100) and actionable improvement tips.
+
+## Summary of Technologies
+| Feature | Technology Used | Location |
+| :--- | :--- | :--- |
+| **Voice Capture** | HTML5 Microphone Access | Frontend (React) |
+| **Speech-to-Text** | **Web Speech API** (Browser Native) | Frontend (React) |
+| **AI Intelligence** | **Groq API** (Llama 3 Model) | Backend (Node.js) |
+| **Orchestration** | Express.js Controller | Backend (Node.js) |
